@@ -1,7 +1,8 @@
 /**
  * app.js — Ccino's Homepage: рендер, события и интерфейс.
  *
- * Зависит от storage.js (window.CcinoStorage) и dnd.js (window.CcinoDnD).
+ * Зависит от i18n.js, storage.js, dnd.js, focus.js и palette.js.
+ * Все тексты интерфейса — в словаре i18n.js.
  *
  * Поток данных простой: `state` — единственный источник истины.
  * Любое изменение -> commit() -> сохранение в localStorage + render().
@@ -13,25 +14,33 @@
 
   const Storage = window.CcinoStorage;
   const DnD = window.CcinoDnD;
+  const I18n = window.CcinoI18n;
+  const { t, plural } = I18n;
 
   /* ------------------------------------------------------------------ */
   /* Константы                                                           */
   /* ------------------------------------------------------------------ */
 
-  const ENGINES = {
-    google: { name: 'Google', badge: 'G', placeholder: 'Поиск в Google', url: 'https://www.google.com/search?q=' },
-    yandex: { name: 'Яндекс', badge: 'Я', placeholder: 'Поиск в Яндексе', url: 'https://yandex.ru/search/?text=' },
-  };
-
-  const THEMES = {
-    dark: { label: 'Тёмная', icon: 'moon' },
-    light: { label: 'Светлая', icon: 'sun' },
-    system: { label: 'Системная', icon: 'monitor' },
-  };
+  const THEME_ICONS = { dark: 'moon', light: 'sun', system: 'monitor' };
   const THEME_ORDER = ['dark', 'light', 'system'];
 
   /** Встроенные фоны; список id для валидации — BG_PRESETS в storage.js. */
-  const BACKGROUNDS = { dusk: 'Сумерки', aurora: 'Сияние', waves: 'Волны', nebula: 'Туманность', none: 'Без фона' };
+  const BACKGROUNDS = ['dusk', 'aurora', 'waves', 'nebula', 'none'];
+
+  /** Палитра акцента; '' — цвет темы по умолчанию. */
+  const ACCENTS = {
+    '': 's.accentDefault',
+    '#a78bfa': 'color.violet',
+    '#f472b6': 'color.pink',
+    '#f87171': 'color.red',
+    '#fb923c': 'color.orange',
+    '#facc15': 'color.yellow',
+    '#4ade80': 'color.green',
+    '#2dd4bf': 'color.teal',
+  };
+  const DEFAULT_ACCENT = { dark: '#8fb0ff', light: '#2c5bd0' };
+  const DEFAULT_TITLE = 'Ccino';
+
   const PARALLAX_SHIFT = 15;    // максимальный сдвиг, px
   const PARALLAX_SCALE = 1.06;  // запас, чтобы при сдвиге не было пустых краёв
 
@@ -56,6 +65,12 @@
     download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
     upload: '<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>',
     reset: '<path d="M4 12a8 8 0 1 0 2.34-5.66L4 8.5"/><path d="M4 4v4.5h4.5"/>',
+    command: '<path d="M9 9h6v6H9zM9 9H6.5A2.5 2.5 0 1 1 9 6.5zM15 9V6.5A2.5 2.5 0 1 1 17.5 9zM15 15h2.5A2.5 2.5 0 1 1 15 17.5zM9 15v2.5A2.5 2.5 0 1 1 6.5 15z"/>',
+    play: '<path d="M8 5.5v13l10.5-6.5z"/>',
+    pause: '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
+    note: '<path d="M6 3.5h12v17H6zM9 8h6M9 12h6M9 16h3"/>',
+    star: '<path d="M12 4l2.5 5.200 5.700.8-4.100 4 1 5.700-5.100-2.700-5.100 2.700 1-5.700-4.100-4 5.700-.8z"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
     briefcase: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
   };
 
@@ -64,6 +79,8 @@
   /* ------------------------------------------------------------------ */
 
   let state = null;                         // сохраняемые данные
+  let focusWidget = null;
+  let palette = null;
   const ui = { editMode: false, filter: '' }; // временное состояние интерфейса
   const els = {};                           // кэш DOM-узлов
   const dialogStack = [];                   // открытые <dialog>, верхний — последний
@@ -119,14 +136,6 @@
   const norm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').trim();
   const hostOf = (url) => Storage.hostname(url);
 
-  function plural(n, forms) {
-    const m10 = n % 10;
-    const m100 = n % 100;
-    if (m10 === 1 && m100 !== 11) return forms[0];
-    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return forms[1];
-    return forms[2];
-  }
-
   function findCategory(id) {
     return state.categories.find((c) => c.id === id) || null;
   }
@@ -146,7 +155,7 @@
   function persist() {
     if (!Storage.save(state) && !storageWarned) {
       storageWarned = true;
-      toast('Не удалось сохранить: хранилище браузера недоступно или переполнено', { type: 'error' });
+      toast(t('toast.saveFail'), { type: 'error' });
     }
   }
 
@@ -161,25 +170,27 @@
   /* ------------------------------------------------------------------ */
 
   function applyTheme() {
-    const t = state.settings.theme;
-    const resolved = t === 'system' ? (prefersDark.matches ? 'dark' : 'light') : t;
+    const { theme } = state.settings;
+    const resolved = theme === 'system' ? (prefersDark.matches ? 'dark' : 'light') : theme;
     document.documentElement.dataset.theme = resolved;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = resolved === 'light' ? '#f5f5f7' : '#0e0f12';
     updateThemeButton();
+    applyAccent(state.settings.accent);
     applyBackground(); // у фона и затемнения свой вариант для каждой темы
   }
 
   function updateThemeButton() {
-    const meta = THEMES[state.settings.theme];
+    const { theme } = state.settings;
+    const name = t('theme.' + theme);
     const btn = els.themeToggle;
-    btn.querySelector('.icon').replaceWith(icon(meta.icon));
-    btn.title = `Тема: ${meta.label} (Alt+T)`;
-    btn.setAttribute('aria-label', `Тема: ${meta.label}. Нажмите, чтобы сменить`);
+    btn.querySelector('.icon').replaceWith(icon(THEME_ICONS[theme]));
+    btn.title = t('theme.title', { name });
+    btn.setAttribute('aria-label', t('theme.aria', { name }));
   }
 
   function setTheme(theme) {
-    if (!THEMES[theme]) return;
+    if (!THEME_ICONS[theme]) return;
     state.settings.theme = theme;
     persist();
     applyTheme();
@@ -189,7 +200,130 @@
   function cycleTheme() {
     const next = THEME_ORDER[(THEME_ORDER.indexOf(state.settings.theme) + 1) % THEME_ORDER.length];
     setTheme(next);
-    toast('Тема: ' + THEMES[next].label);
+    toast(t('theme.toast', { name: t('theme.' + next) }));
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Акцентный цвет                                                      */
+  /* ------------------------------------------------------------------ */
+
+  const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const hexOf = (rgb) => '#' + rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+  const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+
+  function luminance(rgb) {
+    const [r, g, b] = rgb.map((v) => {
+      const c = v / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  function contrast(a, b) {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  /** Цвет подтягивается к светлому (тёмному) краю, пока не станет читаемым на стекле темы. */
+  function applyAccent(hex) {
+    const { style } = document.documentElement;
+    const vars = ['--accent', '--accent-strong', '--accent-soft', '--on-accent'];
+    if (!hex) { vars.forEach((name) => style.removeProperty(name)); return; }
+
+    const light = isLight();
+    const surface = light ? [240, 242, 248] : [24, 27, 36];
+    const edge = light ? [0, 0, 0] : [255, 255, 255];
+    const base = rgbOf(hex);
+    let accent = base;
+    for (let k = 0.05; contrast(accent, surface) < 4.5 && k <= 1; k += 0.05) accent = mix(base, edge, k);
+
+    const ink = [11, 12, 15];
+    const onAccent = contrast(accent, ink) > contrast(accent, [255, 255, 255]) ? ink : [255, 255, 255];
+    style.setProperty('--accent', hexOf(accent));
+    style.setProperty('--accent-strong', hexOf(mix(accent, edge, 0.22)));
+    style.setProperty('--accent-soft', `rgba(${accent.map(Math.round).join(', ')}, ${light ? 0.13 : 0.17})`);
+    style.setProperty('--on-accent', hexOf(onAccent));
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Язык и пространство                                                 */
+  /* ------------------------------------------------------------------ */
+
+  function applyLanguage() {
+    I18n.setLang(state.settings.lang);
+    I18n.apply(document);
+    const locale = I18n.lang === 'ru' ? 'ru-RU' : 'en-US';
+    timeFmt = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    dateFmt = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' });
+    tick();
+  }
+
+  /** Название, видимость блоков и сетка. */
+  function applyWorkspace() {
+    const { title, show, columns, compact } = state.settings;
+    els.brandName.textContent = title || DEFAULT_TITLE;
+    document.title = title || t('app.name');
+
+    els.clock.hidden = !show.clock;
+    els.date.hidden = !show.date;
+    els.clockBox.hidden = !show.clock && !show.date;
+    els.searchForm.hidden = !show.search;
+    els.hero.classList.toggle('is-empty', !show.clock && !show.date && !show.search);
+    els.filterBox.hidden = !show.filter;
+    if (!show.filter && ui.filter) {
+      // Скрытый фильтр не должен незаметно прятать ссылки.
+      ui.filter = '';
+      els.filterInput.value = '';
+      applyFilter();
+    }
+    syncToolbar();
+    document.body.dataset.columns = columns;
+    document.body.classList.toggle('is-compact', compact);
+  }
+
+  function syncToolbar() {
+    els.boardToolbar.hidden = !state.settings.show.filter && !state.settings.focusMode && !ui.editMode;
+  }
+
+  /** Полное обновление интерфейса: смена языка, импорт, данные из другой вкладки. */
+  function refreshAll() {
+    applyLanguage();
+    applyTheme();
+    updateEngineUI(false);
+    render();
+    applyWorkspace();
+    syncSettingsControls();
+    if (els.settingsDialog.open) {
+      renderCategoryRows();
+      renderEngineRows();
+    }
+  }
+
+  function setLang(lang) {
+    state.settings.lang = lang;
+    persist();
+    refreshAll();
+  }
+
+  /** Меняет настройку по пути: setSetting('show.clock', false). */
+  function setSetting(path, value) {
+    const keys = path.split('.');
+    const last = keys.pop();
+    const target = keys.reduce((o, key) => o[key], state.settings);
+    target[last] = value;
+    persist();
+    applyWorkspace();
+    syncWidget();
+    syncSettingsControls();
+  }
+
+  const getSetting = (path) => path.split('.').reduce((o, key) => o[key], state.settings);
+
+  function syncWidget(force) {
+    const { focusMode, focus } = state.settings;
+    const visible = focusMode && focus.widget;
+    document.body.classList.toggle('has-widget', visible);
+    focusWidget.sync({ visible, notes: state.notes, open: focus.notesOpen, force });
   }
 
   /* ------------------------------------------------------------------ */
@@ -301,8 +435,9 @@
   /* Часы                                                                */
   /* ------------------------------------------------------------------ */
 
-  const timeFmt = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
-  const dateFmt = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
+  // Создаются в applyLanguage(): формат даты зависит от языка.
+  let timeFmt = null;
+  let dateFmt = null;
 
   function tick() {
     const now = new Date();
@@ -319,53 +454,79 @@
   /* Поиск в интернете                                                   */
   /* ------------------------------------------------------------------ */
 
-  const otherEngine = () => (state.settings.defaultSearch === 'google' ? 'yandex' : 'google');
+  function engineName(engine) {
+    const key = 'engine.' + engine.id;
+    return I18n.DICT[I18n.lang][key] || engine.name;
+  }
 
-  function setEngine(key) {
-    if (!ENGINES[key]) return;
-    state.settings.defaultSearch = key;
+  function allEngines() {
+    const custom = state.settings.search.custom.map((e) =>
+      Object.assign({ badge: Array.from(e.name)[0].toUpperCase(), color: '', custom: true }, e));
+    return Storage.ENGINES.concat(custom);
+  }
+
+  const activeEngines = () => allEngines().filter((e) => state.settings.search.enabled.includes(e.id));
+  const currentEngine = () => activeEngines().find((e) => e.id === state.settings.defaultSearch) || activeEngines()[0];
+
+  /** Следующий активный поисковик по кругу. */
+  function nextEngine() {
+    const list = activeEngines();
+    return list[(list.findIndex((e) => e.id === currentEngine().id) + 1) % list.length];
+  }
+
+  function setEngine(id) {
+    if (!activeEngines().some((e) => e.id === id)) return;
+    state.settings.defaultSearch = id;
     persist();
     updateEngineUI(true);
-    syncSettingsControls();
+    if (els.settingsDialog.open) renderEngineRows();
   }
 
   function updateEngineUI(animate) {
-    const key = state.settings.defaultSearch;
-    const engine = ENGINES[key];
-    els.searchForm.dataset.engine = key;
+    const engine = currentEngine();
+    const name = engineName(engine);
+    els.searchForm.style.setProperty('--engine', engine.color || 'var(--accent)');
     els.engineBadge.textContent = engine.badge;
-    els.searchInput.placeholder = engine.placeholder;
-    els.engineToggle.title = `${engine.name} — нажмите или Tab, чтобы сменить`;
-    els.engineToggle.setAttribute('aria-label', `Поисковик: ${engine.name}. Нажмите, чтобы сменить`);
+    els.searchInput.placeholder = engine.custom ? t('search.custom', { name }) : t('search.' + engine.id);
+    els.engineToggle.title = t('search.engineTitle', { name });
+    els.engineToggle.setAttribute('aria-label', t('search.engineAria', { name }));
     if (animate) restartAnimation(els.engineToggle, 'is-switching');
   }
 
-  function runSearch(engineKey, newTab) {
-    const q = els.searchInput.value.trim();
-    if (!q) { els.searchInput.focus(); return; }
+  function openUrl(url, newTab) {
+    if (newTab) window.open(url, '_blank', 'noopener');
+    else window.location.assign(url);
+  }
+
+  function searchWeb(query, engine, newTab) {
     // Явный адрес открываем напрямую.
-    const target = /^https?:\/\/\S+$/i.test(q) ? q : ENGINES[engineKey].url + encodeURIComponent(q);
-    if (newTab) window.open(target, '_blank', 'noopener');
-    else window.location.assign(target);
+    openUrl(/^https?:\/\/\S+$/i.test(query) ? query : engine.url.split('{query}').join(encodeURIComponent(query)), newTab);
+  }
+
+  function runSearch(engine, newTab) {
+    const q = els.searchInput.value.trim();
+    if (q) searchWeb(q, engine, newTab);
+    else els.searchInput.focus();
   }
 
   function bindSearch() {
     els.searchForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      runSearch(state.settings.defaultSearch, false);
+      runSearch(currentEngine(), false);
     });
     els.engineToggle.addEventListener('click', () => {
-      setEngine(otherEngine());
+      setEngine(nextEngine().id);
       els.searchInput.focus();
     });
     els.searchInput.addEventListener('keydown', (e) => {
       const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
-      if (e.key === 'Tab' && plain && !e.shiftKey) {
+      // С единственным поисковиком Tab работает как обычно.
+      if (e.key === 'Tab' && plain && !e.shiftKey && activeEngines().length > 1) {
         e.preventDefault();
-        setEngine(otherEngine());
+        setEngine(nextEngine().id);
       } else if (e.key === 'Enter' && !e.isComposing) {
         e.preventDefault();
-        runSearch(e.shiftKey ? otherEngine() : state.settings.defaultSearch, e.ctrlKey || e.metaKey);
+        runSearch(e.shiftKey ? nextEngine() : currentEngine(), e.ctrlKey || e.metaKey);
       } else if (e.key === 'Escape' && els.searchInput.value) {
         e.preventDefault();
         els.searchInput.value = '';
@@ -388,7 +549,7 @@
     commit();
     restartAnimation(els.categories, 'is-switching');
     syncSettingsControls();
-    toast(on ? 'Режим концентрации включён' : 'Режим концентрации выключен');
+    toast(t(on ? 'toast.focusOn' : 'toast.focusOff'));
   }
 
   function setEditMode(on) {
@@ -396,7 +557,7 @@
     ui.editMode = on;
     render();
     syncSettingsControls();
-    if (on) toast('Нажмите на ссылку, чтобы изменить её, или перетащите на новое место');
+    if (on) toast(t('toast.editOn'));
   }
 
   /* ------------------------------------------------------------------ */
@@ -422,10 +583,12 @@
     });
     if (ui.editMode) {
       frag.append(h('button', { type: 'button', class: 'cat-new', onclick: () => openSettings({ focusAddCategory: true }) },
-        icon('plus'), 'Новая категория'));
+        icon('plus'), t('board.newCategory')));
     }
     els.categories.replaceChildren(frag);
     applyFilter();
+    syncToolbar();
+    syncWidget();
   }
 
   function renderCategory(cat, links, index) {
@@ -446,23 +609,23 @@
         },
           icon('chevron', 'cat-chevron'),
           h('span', { class: 'cat-name', text: cat.name }),
-          cat.isWork ? h('span', { class: 'cat-work', title: 'Рабочая категория — видна в режиме концентрации' }, icon('briefcase')) : null,
+          cat.isWork ? h('span', { class: 'cat-work', title: t('board.workTitle') }, icon('briefcase')) : null,
           h('span', { class: 'cat-count' })
         ),
         h('button', {
           type: 'button',
           class: 'icon-btn sm cat-add',
-          title: 'Добавить ссылку',
-          'aria-label': `Добавить ссылку в «${cat.name}»`,
+          title: t('board.addLink'),
+          'aria-label': t('board.addLinkTo', { name: cat.name }),
           onclick: () => openLinkEditor(null, cat.id),
         }, icon('plus'))
       ),
       h('div', { class: 'cat-body', id: bodyId },
         h('div', { class: 'cat-inner' },
           h('div', { class: 'link-list' }, links.map(renderLink)),
-          links.length ? null : h('p', { class: 'cat-empty', text: 'Пока пусто' }),
+          links.length ? null : h('p', { class: 'cat-empty', text: t('board.empty') }),
           h('button', { type: 'button', class: 'link-add', onclick: () => openLinkEditor(null, cat.id) },
-            icon('plus'), 'Добавить ссылку')
+            icon('plus'), t('board.addLink'))
         )
       )
     );
@@ -484,8 +647,8 @@
       h('button', {
         type: 'button',
         class: 'link-edit',
-        title: 'Изменить',
-        'aria-label': `Изменить «${link.title}»`,
+        title: t('board.edit'),
+        'aria-label': t('board.editLink', { name: link.title }),
         dataset: { noDrag: '' },
         onclick: () => openLinkEditor(link.id),
       }, icon('edit'))
@@ -581,10 +744,10 @@
     els.boardEmpty.hidden = anyVisible;
     if (!anyVisible) {
       els.boardEmpty.textContent = filtering
-        ? `Ничего не найдено по запросу «${ui.filter.trim()}»`
+        ? t('board.notFound', { query: ui.filter.trim() })
         : state.settings.focusMode
-          ? 'В режиме концентрации пока ничего нет. Отметьте ссылки в редакторе или сделайте категорию рабочей.'
-          : 'Здесь пока пусто. Откройте настройки, чтобы создать категорию.';
+          ? t('board.emptyFocus')
+          : t('board.emptyAll');
     }
   }
 
@@ -645,8 +808,8 @@
     commit();
 
     if (from.cat !== to) {
-      toast(`«${from.link.title}» → ${to.name}`);
-      if (!isVisibleInFocus(to, from.link)) toast('Ссылка скрыта в режиме концентрации');
+      toast(t('toast.moved', { title: from.link.title, cat: to.name }));
+      if (!isVisibleInFocus(to, from.link)) toast(t('toast.movedHidden'));
     }
   }
 
@@ -821,7 +984,7 @@
 
   function openLinkEditor(linkId, categoryId) {
     if (!state.categories.length) {
-      toast('Сначала создайте категорию', { type: 'error' });
+      toast(t('toast.needCat'), { type: 'error' });
       openSettings({ focusAddCategory: true });
       return;
     }
@@ -829,7 +992,7 @@
     const cat = found ? found.cat : findCategory(categoryId) || state.categories[0];
     editing = { linkId: found ? found.link.id : null, ownFocus: found ? found.link.showInFocus : false };
 
-    els.linkDialogTitle.textContent = found ? 'Изменить ссылку' : 'Новая ссылка';
+    els.linkDialogTitle.textContent = t(found ? 'link.edit' : 'link.new');
     els.linkUrl.value = found ? found.link.url : '';
     els.linkTitle.value = found ? found.link.title : '';
     els.linkIcon.value = found ? displayIcon(found.link.icon) : '';
@@ -859,11 +1022,11 @@
     if (cat && cat.isWork) {
       els.linkFocus.checked = true;
       els.linkFocus.disabled = true;
-      els.linkFocusHint.textContent = `«${cat.name}» — рабочая категория, все её ссылки видны в фокусе`;
+      els.linkFocusHint.textContent = t('link.focusWork', { name: cat.name });
     } else {
       els.linkFocus.checked = editing.ownFocus;
       els.linkFocus.disabled = false;
-      els.linkFocusHint.textContent = 'Ссылка останется на экране, когда включён режим концентрации';
+      els.linkFocusHint.textContent = t('link.focusOwn');
     }
   }
 
@@ -890,7 +1053,7 @@
     e.preventDefault();
     const url = Storage.normalizeUrl(els.linkUrl.value);
     if (!url) {
-      setUrlError(els.linkUrl.value.trim() ? 'Некорректный адрес. Пример: https://example.com' : 'Укажите адрес');
+      setUrlError(t(els.linkUrl.value.trim() ? 'link.urlBad' : 'link.urlEmpty'));
       els.linkUrl.focus();
       return;
     }
@@ -923,7 +1086,7 @@
     closeDialog(els.linkDialog, 'ok');
 
     const hidden = !isVisibleInFocus(target, link);
-    toast((editing.linkId ? 'Ссылка сохранена' : 'Ссылка добавлена') + (hidden ? ' — скрыта в режиме концентрации' : ''));
+    toast(t((editing.linkId ? 'toast.linkSaved' : 'toast.linkAdded') + (hidden ? 'Hidden' : '')));
   }
 
   function deleteLink() {
@@ -932,9 +1095,9 @@
     found.cat.links.splice(found.index, 1);
     commit();
     closeDialog(els.linkDialog, 'delete');
-    toast(`«${found.link.title}» удалена`, {
+    toast(t('toast.linkDeleted', { name: found.link.title }), {
       action: {
-        label: 'Отменить',
+        label: t('common.undo'),
         run: () => {
           const cat = findCategory(found.cat.id);
           if (!cat) return;
@@ -968,8 +1131,8 @@
     });
 
     els.emojiRow.append(
-      h('button', { type: 'button', class: 'chip', text: 'Авто', title: 'Фавиконка сайта', onclick: () => pickIcon('') }),
-      ...EMOJI.map((emoji) => h('button', { type: 'button', class: 'chip chip-emoji', text: emoji, 'aria-label': `Иконка ${emoji}`, onclick: () => pickIcon(emoji) }))
+      h('button', { type: 'button', class: 'chip', 'data-i18n': 'link.iconAuto', 'data-i18n-attr': 'title:link.iconAutoTitle', onclick: () => pickIcon('') }),
+      ...EMOJI.map((emoji) => h('button', { type: 'button', class: 'chip chip-emoji', text: emoji, 'aria-label': t('link.iconEmoji', { emoji }), onclick: () => pickIcon(emoji) }))
     );
   }
 
@@ -985,6 +1148,7 @@
   function openSettings({ focusAddCategory = false } = {}) {
     syncSettingsControls();
     renderCategoryRows();
+    renderEngineRows();
     openDialog(els.settingsDialog);
     syncBackgroundControls(); // панель открыта — подгружаем миниатюры
     if (focusAddCategory) els.catAddInput.focus();
@@ -993,10 +1157,162 @@
   function syncSettingsControls() {
     const s = state.settings;
     els.settingsDialog.querySelectorAll('input[name="theme"]').forEach((r) => { r.checked = r.value === s.theme; });
-    els.settingsDialog.querySelectorAll('input[name="engine"]').forEach((r) => { r.checked = r.value === s.defaultSearch; });
+    els.settingsDialog.querySelectorAll('input[name="lang"]').forEach((r) => { r.checked = r.value === s.lang; });
+    els.settingsDialog.querySelectorAll('input[name="columns"]').forEach((r) => { r.checked = r.value === s.columns; });
+    els.settingsDialog.querySelectorAll('[data-setting]').forEach((el) => { el.checked = getSetting(el.dataset.setting); });
+    if (document.activeElement !== els.sName) els.sName.value = s.title;
+    syncAccentControls();
     els.sFocus.checked = s.focusMode;
     els.sEdit.checked = ui.editMode;
     syncBackgroundControls();
+  }
+
+  /* --- Акцентный цвет --- */
+
+  function buildSwatches() {
+    els.accentSwatches.append(...Object.entries(ACCENTS).map(([value, key]) => h('label', { class: 'swatch', 'data-i18n-attr': 'title:' + key },
+      h('input', { type: 'radio', name: 'accent', value, 'data-i18n-attr': 'aria-label:' + key }),
+      h('span', { style: value ? `--c:${value}` : null }))));
+  }
+
+  function syncAccentControls() {
+    const { accent } = state.settings;
+    els.accentSwatches.querySelectorAll('input').forEach((r) => { r.checked = r.value === accent; });
+    els.accentColor.value = accent || DEFAULT_ACCENT[isLight() ? 'light' : 'dark'];
+    if (document.activeElement !== els.accentHex) els.accentHex.value = accent;
+    setFieldError(els.accentHex, els.accentError, '');
+  }
+
+  function setAccent(hex) {
+    state.settings.accent = hex;
+    persist();
+    applyAccent(hex);
+    syncAccentControls();
+  }
+
+  function setFieldError(input, box, message) {
+    box.textContent = message;
+    box.hidden = !message;
+    input.classList.toggle('is-invalid', !!message);
+  }
+
+  function bindAccent() {
+    buildSwatches();
+    els.accentSwatches.addEventListener('change', (e) => setAccent(e.target.value));
+    els.accentColor.addEventListener('input', () => applyAccent(els.accentColor.value)); // предпросмотр
+    els.accentColor.addEventListener('change', () => setAccent(els.accentColor.value));
+    els.accentHex.addEventListener('input', () => setFieldError(els.accentHex, els.accentError, ''));
+    els.accentForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const raw = els.accentHex.value.trim();
+      const hex = Storage.normalizeHex(raw);
+      if (raw && !hex) setFieldError(els.accentHex, els.accentError, t('s.accentBad'));
+      else { setAccent(hex); els.accentHex.value = hex; }
+    });
+  }
+
+  /* --- Поисковики --- */
+
+  function renderEngineRows() {
+    const { enabled } = state.settings.search;
+    const current = currentEngine().id;
+    els.engineRows.replaceChildren(...allEngines().map((engine) => {
+      const name = engineName(engine);
+      const on = enabled.includes(engine.id);
+      return h('li', { class: 'engine-row', dataset: { engineId: engine.id } },
+        h('label', { class: 'engine-label' },
+          h('input', { type: 'checkbox', class: 'switch', checked: on, 'aria-label': t('s.engineToggle', { name }), onchange: (e) => toggleEngine(engine.id, e.target.checked) }),
+          h('span', { class: 'engine-badge', style: `color:${engine.color || 'var(--accent)'}`, 'aria-hidden': 'true', text: engine.badge }),
+          h('span', { class: 'engine-name', text: name, title: engine.custom ? engine.url : null })),
+        engine.custom
+          ? h('button', { type: 'button', class: 'icon-btn sm danger', title: t('common.delete'), 'aria-label': t('s.engineRemove', { name }), onclick: () => removeEngine(engine.id) }, icon('trash'))
+          : null,
+        h('button', {
+          type: 'button', class: 'icon-btn sm engine-default', disabled: !on, 'aria-pressed': String(engine.id === current),
+          title: t('s.engineDefault', { name }), 'aria-label': t('s.engineDefault', { name }),
+          onclick: () => { setEngine(engine.id); focusEngineRow(engine.id, '.engine-default'); },
+        }, icon('star')));
+    }));
+  }
+
+  function focusEngineRow(id, selector) {
+    const el = els.engineRows.querySelector(`[data-engine-id="${CSS.escape(id)}"] ${selector}`);
+    if (el) el.focus();
+  }
+
+  /** Сохраняет набор поисковиков; порядок активных всегда совпадает с порядком в списке. */
+  function saveEngines(enabled) {
+    const s = state.settings;
+    s.search.enabled = allEngines().map((e) => e.id).filter((id) => enabled.includes(id));
+    if (!s.search.enabled.length) s.search.enabled = [Storage.ENGINES[0].id];
+    if (!s.search.enabled.includes(s.defaultSearch)) s.defaultSearch = s.search.enabled[0];
+    persist();
+    updateEngineUI(false);
+    renderEngineRows();
+  }
+
+  function toggleEngine(id, on) {
+    const { enabled } = state.settings.search;
+    if (!on && enabled.length === 1) {
+      toast(t('s.engineLast'), { type: 'error' });
+      renderEngineRows();
+    } else {
+      saveEngines(on ? enabled.concat(id) : enabled.filter((x) => x !== id));
+    }
+    focusEngineRow(id, '.switch');
+  }
+
+  function addEngine(e) {
+    e.preventDefault();
+    const { search } = state.settings;
+    const name = els.engineName.value.trim().slice(0, Storage.LIMITS.engineName);
+    const url = Storage.normalizeTemplate(els.engineUrl.value);
+    const fail = (input, message) => { setFieldError(input, els.engineError, message); input.focus(); };
+    setFieldError(els.engineName, els.engineError, '');
+    setFieldError(els.engineUrl, els.engineError, '');
+    if (!name) { fail(els.engineName, t('s.engineNoName')); return; }
+    if (!url) { fail(els.engineUrl, t('s.engineBadUrl')); return; }
+    if (search.custom.length >= Storage.MAX_CUSTOM_ENGINES) {
+      fail(els.engineName, t('s.engineLimit', { max: Storage.MAX_CUSTOM_ENGINES }));
+      return;
+    }
+    const engine = { id: Storage.uid('engine'), name, url };
+    search.custom.push(engine);
+    saveEngines(search.enabled.concat(engine.id));
+    els.engineForm.reset();
+    toast(t('s.engineAdded', { name }));
+  }
+
+  function removeEngine(id) {
+    const { search } = state.settings;
+    const index = search.custom.findIndex((e) => e.id === id);
+    if (index === -1) return;
+    const [engine] = search.custom.splice(index, 1);
+    const wasOn = search.enabled.includes(id);
+    const wasCurrent = state.settings.defaultSearch === id;
+    saveEngines(search.enabled);
+    toast(t('s.engineRemoved', { name: engine.name }), {
+      action: {
+        label: t('common.undo'),
+        run: () => {
+          const s = state.settings;
+          if (s.search.custom.some((e) => e.id === id)) return;
+          s.search.custom.splice(Math.min(index, s.search.custom.length), 0, engine);
+          saveEngines(wasOn ? s.search.enabled.concat(id) : s.search.enabled);
+          if (wasOn && wasCurrent) setEngine(id);
+        },
+      },
+    });
+  }
+
+  function bindEngines() {
+    els.engineForm.addEventListener('submit', addEngine);
+    for (const input of [els.engineName, els.engineUrl]) {
+      input.addEventListener('input', () => {
+        setFieldError(els.engineName, els.engineError, '');
+        setFieldError(els.engineUrl, els.engineError, '');
+      });
+    }
   }
 
   /* --- Секция «Фон» --- */
@@ -1010,7 +1326,7 @@
     if (patch.image && /^data:/i.test(patch.image) && !Storage.save(state)) {
       state.settings.background = prev; // большая картинка не влезла — не теряем прежнее
       ok = false;
-      toast('Картинка не поместилась в хранилище браузера', { type: 'error' });
+      toast(t('bg.noSpace'), { type: 'error' });
     } else {
       persist();
     }
@@ -1020,11 +1336,11 @@
   }
 
   function buildBackgroundTiles() {
-    const tile = (value, label) => h('label', { class: 'bg-tile', title: label, dataset: { bg: value } },
-      h('input', { type: 'radio', name: 'bg', value, 'aria-label': label }),
+    const tile = (value) => h('label', { class: 'bg-tile', dataset: { bg: value } },
+      h('input', { type: 'radio', name: 'bg', value }),
       h('span', { class: 'bg-thumb' }, h('img', { alt: '', draggable: 'false', referrerpolicy: 'no-referrer' })),
-      h('span', { class: 'bg-tile-label', text: label }));
-    els.bgPresets.append(...Object.entries(BACKGROUNDS).map(([id, label]) => tile(id, label)), tile('custom', 'Своя'));
+      h('span', { class: 'bg-tile-label', 'data-i18n': 'bg.' + value }));
+    els.bgPresets.append(...BACKGROUNDS.map(tile), tile('custom'));
   }
 
   function syncBackgroundControls() {
@@ -1045,7 +1361,7 @@
     // Пока пользователь печатает адрес, поле не трогаем.
     if (document.activeElement !== els.bgUrl) els.bgUrl.value = /^https?:/i.test(bg.image) ? bg.image : '';
 
-    els.bgOverlayLabel.textContent = isLight() ? 'Осветление' : 'Затемнение';
+    els.bgOverlayLabel.textContent = t(isLight() ? 'bg.lighten' : 'bg.dim');
     els.bgOverlay.value = String(bg.overlay);
     els.bgBlur.value = String(bg.blur);
     syncRangeLabels();
@@ -1054,10 +1370,10 @@
     els.bgParallax.checked = bg.parallax;
     els.bgParallax.disabled = !available;
     els.bgParallaxHint.textContent = available
-      ? 'Фон слегка следует за мышью'
+      ? t('bg.parallaxOn')
       : reducedMotion.matches
-        ? 'Отключён: в системе включено уменьшение движения'
-        : 'Отключён на мобильных и узких экранах';
+        ? t('bg.parallaxReduced')
+        : t('bg.parallaxMobile');
   }
 
   function syncRangeLabels() {
@@ -1077,7 +1393,7 @@
       const img = new Image();
       img.referrerPolicy = 'no-referrer';
       img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('не удалось открыть картинку'));
+      img.onerror = () => reject(new Error(t('bg.errOpen')));
       img.src = src;
     });
   }
@@ -1087,16 +1403,16 @@
     const raw = els.bgUrl.value.trim();
     if (!raw) { els.bgUrl.focus(); return; }
     const image = Storage.normalizeImage(raw);
-    if (!image) { setBgError('Нужна ссылка на картинку (http или https)'); return; }
+    if (!image) { setBgError(t('bg.badUrl')); return; }
 
     const request = ++bgRequest;
     setBgError('');
     els.bgUrlApply.disabled = true;
     try {
       await loadImage(image);
-      if (request === bgRequest && setBackground({ source: 'custom', image })) toast('Фон обновлён');
+      if (request === bgRequest && setBackground({ source: 'custom', image })) toast(t('bg.updated'));
     } catch (err) {
-      if (request === bgRequest) setBgError('По этому адресу картинка не загрузилась');
+      if (request === bgRequest) setBgError(t('bg.loadFail'));
     } finally {
       els.bgUrlApply.disabled = false;
     }
@@ -1121,7 +1437,7 @@
         const data = canvas.toDataURL('image/jpeg', quality);
         if (Storage.normalizeImage(data)) return data;
       }
-      throw new Error('картинка слишком большая');
+      throw new Error(t('bg.errBig'));
     } finally {
       URL.revokeObjectURL(objectUrl);
     }
@@ -1134,17 +1450,16 @@
     const request = ++bgRequest;
     setBgError('');
     try {
-      if (!/^image\//.test(file.type)) throw new Error('это не картинка');
-      if (file.size > 30 * 1024 * 1024) throw new Error('файл больше 30 МБ');
+      if (!/^image\//.test(file.type)) throw new Error(t('bg.errType'));
+      if (file.size > 30 * 1024 * 1024) throw new Error(t('bg.errFile'));
       const image = await compressImage(file);
-      if (request === bgRequest && setBackground({ source: 'custom', image })) toast('Фон обновлён');
+      if (request === bgRequest && setBackground({ source: 'custom', image })) toast(t('bg.updated'));
     } catch (err) {
-      toast('Не удалось загрузить фон: ' + err.message, { type: 'error' });
+      toast(t('bg.uploadFail', { error: err.message }), { type: 'error' });
     }
   }
 
   function bindBackground() {
-    buildBackgroundTiles();
     els.bgOverlay.max = String(Storage.BG_LIMITS.overlay);
     els.bgBlur.max = String(Storage.BG_LIMITS.blur);
 
@@ -1162,8 +1477,8 @@
       const { image, source } = state.settings.background;
       setBgError('');
       setBackground({ source: 'preset', image: '' });
-      toast('Своя картинка убрана', {
-        action: { label: 'Отменить', run: () => setBackground({ source, image }) },
+      toast(t('bg.removed'), {
+        action: { label: t('common.undo'), run: () => setBackground({ source, image }) },
       });
     });
 
@@ -1192,25 +1507,25 @@
         type: 'text',
         value: cat.name,
         maxlength: '60',
-        'aria-label': 'Название категории',
+        'aria-label': t('s.catName'),
         onchange: (e) => renameCategory(cat.id, e.target),
         onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
       }),
-      h('span', { class: 'cat-row-count', title: 'Ссылок в категории', text: String(cat.links.length) }),
+      h('span', { class: 'cat-row-count', title: t('s.catCount'), text: String(cat.links.length) }),
       h('button', {
         type: 'button',
         class: 'icon-btn sm work-toggle',
         'aria-pressed': String(cat.isWork),
-        title: cat.isWork ? 'Рабочая категория (видна в фокусе)' : 'Сделать рабочей',
-        'aria-label': `Рабочая категория: ${cat.name}`,
+        title: t(cat.isWork ? 's.catWorkOn' : 's.catWorkOff'),
+        'aria-label': t('s.catWorkAria', { name: cat.name }),
         onclick: () => toggleWork(cat.id),
       }, icon('briefcase')),
-      h('button', { type: 'button', class: 'icon-btn sm move-up', title: 'Выше', 'aria-label': 'Переместить выше', disabled: i === 0, onclick: () => moveCategory(cat.id, -1) }, icon('up')),
-      h('button', { type: 'button', class: 'icon-btn sm move-down', title: 'Ниже', 'aria-label': 'Переместить ниже', disabled: i === total - 1, onclick: () => moveCategory(cat.id, 1) }, icon('down')),
-      h('button', { type: 'button', class: 'icon-btn sm danger', title: 'Удалить', 'aria-label': `Удалить категорию ${cat.name}`, onclick: () => deleteCategory(cat.id) }, icon('trash'))
+      h('button', { type: 'button', class: 'icon-btn sm move-up', title: t('s.catUp'), 'aria-label': t('s.catUpAria'), disabled: i === 0, onclick: () => moveCategory(cat.id, -1) }, icon('up')),
+      h('button', { type: 'button', class: 'icon-btn sm move-down', title: t('s.catDown'), 'aria-label': t('s.catDownAria'), disabled: i === total - 1, onclick: () => moveCategory(cat.id, 1) }, icon('down')),
+      h('button', { type: 'button', class: 'icon-btn sm danger', title: t('common.delete'), 'aria-label': t('s.catDelAria', { name: cat.name }), onclick: () => deleteCategory(cat.id) }, icon('trash'))
     ));
     els.catRows.replaceChildren(...rows);
-    if (!total) els.catRows.append(h('li', { class: 'hint', text: 'Категорий пока нет — добавьте первую.' }));
+    if (!total) els.catRows.append(h('li', { class: 'hint', text: t('s.catNone') }));
   }
 
   function renameCategory(id, input) {
@@ -1257,9 +1572,9 @@
     const n = cat.links.length;
     if (n) {
       const ok = await confirmDialog({
-        title: 'Удалить категорию?',
-        message: `«${cat.name}» и ${n} ${plural(n, ['ссылка', 'ссылки', 'ссылок'])} в ней будут удалены.`,
-        okText: 'Удалить',
+        title: t('confirm.delCatTitle'),
+        message: t('confirm.delCat', { name: cat.name, links: plural('n.links', n) }),
+        okText: t('common.delete'),
         danger: true,
       });
       if (!ok) return;
@@ -1267,9 +1582,9 @@
     state.categories.splice(index, 1);
     commit();
     renderCategoryRows();
-    toast(`Категория «${cat.name}» удалена`, {
+    toast(t('toast.catDeleted', { name: cat.name }), {
       action: {
-        label: 'Отменить',
+        label: t('common.undo'),
         run: () => {
           state.categories.splice(Math.min(index, state.categories.length), 0, cat);
           commit();
@@ -1287,37 +1602,47 @@
     els.catAddInput.value = '';
     commit();
     renderCategoryRows();
-    toast(`Категория «${name}» создана`);
+    toast(t('toast.catAdded', { name }));
   }
 
   function bindSettings() {
     els.settingsDialog.addEventListener('change', (e) => {
-      const t = e.target;
-      if (t.name === 'theme') setTheme(t.value);
-      else if (t.name === 'engine') setEngine(t.value);
-      else if (t === els.sFocus) setFocusMode(t.checked);
-      else if (t === els.sEdit) setEditMode(t.checked);
+      const el = e.target;
+      if (el.name === 'theme') setTheme(el.value);
+      else if (el.name === 'lang') setLang(el.value);
+      else if (el.name === 'columns') setSetting('columns', el.value);
+      else if (el.dataset.setting) setSetting(el.dataset.setting, el.checked);
+      else if (el === els.sFocus) setFocusMode(el.checked);
+      else if (el === els.sEdit) setEditMode(el.checked);
     });
+    els.sName.addEventListener('input', () => {
+      state.settings.title = els.sName.value.trim();
+      applyWorkspace();
+    });
+    els.sName.addEventListener('change', () => setSetting('title', els.sName.value.trim()));
     els.sAddLink.addEventListener('click', () => openLinkEditor(null));
     els.catAddForm.addEventListener('submit', addCategory);
 
-    els.exportBtn.addEventListener('click', () => {
-      Storage.exportToFile(state);
-      toast('Файл настроек сохранён');
-    });
+    els.exportBtn.addEventListener('click', exportConfig);
     els.importBtn.addEventListener('click', () => els.importFile.click());
     els.importFile.addEventListener('change', importConfig);
     els.resetBtn.addEventListener('click', async () => {
       const ok = await confirmDialog({
-        title: 'Сбросить всё?',
-        message: 'Все категории, ссылки и настройки будут заменены демо-набором. Экспортируйте данные заранее, если они нужны.',
-        okText: 'Сбросить',
+        title: t('confirm.resetTitle'),
+        message: t('confirm.reset'),
+        okText: t('confirm.resetOk'),
         danger: true,
       });
       if (!ok) return;
       replaceState(Storage.createDemoState());
-      toast('Восстановлен демо-набор');
+      toast(t('toast.reset'));
     });
+  }
+
+  function exportConfig() {
+    focusWidget.flushNotes(); // в файл попадёт и то, что ещё не успело сохраниться
+    Storage.exportToFile(state);
+    toast(t('toast.exported'));
   }
 
   async function importConfig() {
@@ -1329,15 +1654,15 @@
       const links = imported.categories.reduce((sum, c) => sum + c.links.length, 0);
       const cats = imported.categories.length;
       const ok = await confirmDialog({
-        title: 'Импортировать настройки?',
-        message: `Текущие данные будут заменены: ${cats} ${plural(cats, ['категория', 'категории', 'категорий'])}, ${links} ${plural(links, ['ссылка', 'ссылки', 'ссылок'])}.`,
-        okText: 'Импортировать',
+        title: t('confirm.importTitle'),
+        message: t('confirm.import', { cats: plural('n.cats', cats), links: plural('n.links', links) }),
+        okText: t('confirm.importOk'),
       });
       if (!ok) return;
       replaceState(imported);
-      toast('Настройки импортированы');
+      toast(t('toast.imported'));
     } catch (err) {
-      toast('Не удалось импортировать: ' + err.message, { type: 'error' });
+      toast(t('toast.importFail', { error: err.message }), { type: 'error' });
     }
   }
 
@@ -1346,11 +1671,81 @@
     setBgError('');
     state = next;
     persist();
-    applyTheme();
-    updateEngineUI(false);
-    render();
+    syncWidget(true);
+    refreshAll();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Командная палитра и виджет концентрации                             */
+  /* ------------------------------------------------------------------ */
+
+  /** Виджет живёт в режиме концентрации — включаем всё, что нужно для его показа. */
+  function showWidget() {
+    state.settings.focus.widget = true;
+    if (state.settings.focusMode) commit();
+    else setFocusMode(true);
     syncSettingsControls();
-    if (els.settingsDialog.open) renderCategoryRows();
+  }
+
+  function paletteItems(query) {
+    // Команда находится на любом из языков, независимо от текущего.
+    const command = (key, iconName, run, hint) => ({
+      title: t(key), group: t('p.commands'), hint,
+      keywords: t(key, null, 'ru') + ' ' + t(key, null, 'en'),
+      icon: () => icon(iconName), run,
+    });
+    const { focusMode } = state.settings;
+    const list = [
+      command('cmd.addLink', 'plus', () => openLinkEditor(null)),
+      command(focusMode ? 'cmd.focusOff' : 'cmd.focusOn', 'focus', () => setFocusMode(!state.settings.focusMode), 'Alt+F'),
+      command('cmd.theme', 'moon', cycleTheme, 'Alt+T'),
+      command('cmd.settings', 'settings', () => openSettings(), 'Alt+S'),
+      command('cmd.edit', 'edit', () => setEditMode(!ui.editMode), 'Alt+E'),
+      command('cmd.timer', 'play', () => { showWidget(); focusWidget.toggle(); }),
+      command('cmd.timerReset', 'reset', () => { showWidget(); focusWidget.reset(); }),
+      command('cmd.notes', 'note', () => { showWidget(); focusWidget.openNotes(); }),
+      command('cmd.lang', 'globe', () => setLang(I18n.lang === 'ru' ? 'en' : 'ru')),
+      command('cmd.export', 'download', exportConfig),
+    ];
+    for (const cat of state.categories) {
+      for (const link of cat.links) {
+        list.push({
+          title: link.title, group: t('p.links'), hint: hostOf(link.url),
+          keywords: [link.tooltip, hostOf(link.url), cat.name].join(' '),
+          icon: () => renderIcon(link),
+          run: (newTab) => openUrl(link.url, newTab),
+        });
+      }
+    }
+    if (query) {
+      const engine = currentEngine();
+      list.push({
+        title: t('cmd.web', { query, name: engineName(engine) }), group: '', always: true,
+        icon: () => icon('search'),
+        run: (newTab) => searchWeb(query, engine, newTab),
+      });
+    }
+    return list;
+  }
+
+  function createModules() {
+    focusWidget = window.CcinoFocus.create({
+      root: els.focusWidget,
+      t,
+      icon,
+      sound: () => state.settings.focus.sound,
+      saveNotes: (text) => { state.notes = text; persist(); },
+      onNotesToggle: (open) => { state.settings.focus.notesOpen = open; persist(); },
+      onPhase: (done) => toast(t(done === 'work' ? 'w.workDone' : 'w.breakDone')),
+    });
+    palette = window.CcinoPalette.create({
+      dialog: els.paletteDialog,
+      input: els.paletteInput,
+      list: els.paletteList,
+      getItems: paletteItems,
+      t,
+      open: openDialog,
+    });
   }
 
   /* ------------------------------------------------------------------ */
@@ -1359,6 +1754,13 @@
 
   function bindHotkeys() {
     document.addEventListener('keydown', (e) => {
+      // По e.code — в любой раскладке; в браузере это сочетание занято адресной строкой.
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') {
+        e.preventDefault();
+        if (els.paletteDialog.open) closeDialog(els.paletteDialog, 'cancel');
+        else if (!dialogStack.length && !document.body.classList.contains('is-dragging')) palette.open();
+        return;
+      }
       if (e.defaultPrevented || dialogStack.length) return;
 
       // Alt+буква: по e.code, чтобы работало в любой раскладке.
@@ -1381,13 +1783,14 @@
 
       if (e.key === '/' || (e.code === 'Slash' && !e.shiftKey)) {
         e.preventDefault();
+        if (!state.settings.show.filter) { palette.open(); return; }
         els.filterInput.focus();
         els.filterInput.select();
       } else if (e.key === 'Escape' && ui.editMode) {
         setEditMode(false);
       } else if (e.key.length === 1 && e.key !== ' ' && (e.target === document.body || e.target === document.documentElement)) {
         // Начали печатать «в никуда» — набираем в строке поиска.
-        els.searchInput.focus();
+        if (state.settings.show.search) els.searchInput.focus();
       }
     });
   }
@@ -1396,6 +1799,7 @@
     els.focusToggle.addEventListener('click', () => setFocusMode(!state.settings.focusMode));
     els.editToggle.addEventListener('click', () => setEditMode(!ui.editMode));
     els.themeToggle.addEventListener('click', cycleTheme);
+    els.paletteOpen.addEventListener('click', () => palette.open());
     els.settingsOpen.addEventListener('click', () => openSettings());
 
     // В режиме редактирования клик по ссылке открывает редактор.
@@ -1430,11 +1834,7 @@
     window.addEventListener('storage', (e) => {
       if (e.key !== Storage.KEY) return;
       state = Storage.load().state;
-      applyTheme();
-      updateEngineUI(false);
-      render();
-      syncSettingsControls();
-      if (els.settingsDialog.open) renderCategoryRows();
+      refreshAll();
     });
   }
 
@@ -1496,6 +1896,28 @@
       importBtn: byId('import-btn'),
       resetBtn: byId('reset-btn'),
 
+      brandName: byId('brand-name'),
+      hero: byId('hero'),
+      clockBox: byId('clock-box'),
+      filterBox: byId('filter-box'),
+      boardToolbar: byId('board-toolbar'),
+      paletteOpen: byId('palette-open'),
+      paletteDialog: byId('palette-dialog'),
+      paletteInput: byId('palette-input'),
+      paletteList: byId('palette-list'),
+      focusWidget: byId('focus-widget'),
+      accentSwatches: byId('accent-swatches'),
+      accentForm: byId('accent-form'),
+      accentColor: byId('accent-color'),
+      accentHex: byId('accent-hex'),
+      accentError: byId('accent-error'),
+      sName: byId('s-name'),
+      engineRows: byId('engine-rows'),
+      engineForm: byId('engine-form'),
+      engineName: byId('engine-name'),
+      engineUrl: byId('engine-url'),
+      engineError: byId('engine-error'),
+
       bgMove: byId('bg-move'),
       bgImage: byId('bg-image'),
       bgPresets: byId('bg-presets'),
@@ -1526,35 +1948,37 @@
     hydrateIcons(document);
     cacheElements();
 
+    I18n.setLang('auto'); // язык демо-набора при первом запуске
     const loaded = Storage.load();
     state = loaded.state;
 
-    applyTheme();
-    updateEngineUI(false);
-    render();
-    tick();
+    createModules();
+    bindAccent();
+    buildBackgroundTiles();
+    bindLinkEditor();
+    refreshAll();
     setInterval(tick, 1000);
 
     bindSearch();
     bindFilter();
     bindTooltip();
     bindBoard();
-    bindLinkEditor();
     bindSettings();
+    bindEngines();
     bindBackground();
     bindHotkeys();
-    [els.linkDialog, els.settingsDialog, els.confirmDialog].forEach(bindDialog);
+    [els.paletteDialog, els.linkDialog, els.settingsDialog, els.confirmDialog].forEach(bindDialog);
     els.confirmOk.addEventListener('click', () => closeDialog(els.confirmDialog, 'ok'));
     els.confirmCancel.addEventListener('click', () => closeDialog(els.confirmDialog, 'cancel'));
 
     // Анимация появления — только при первой отрисовке.
     setTimeout(() => els.categories.classList.remove('is-intro'), 900);
-    els.searchInput.focus();
+    if (state.settings.show.search) els.searchInput.focus();
 
     if (loaded.recovered) {
-      toast('Сохранённые данные были повреждены — загружен демо-набор', { type: 'error' });
+      toast(t('toast.corrupted'), { type: 'error' });
     } else if (!loaded.available) {
-      toast('localStorage недоступен — изменения не сохранятся после перезагрузки', { type: 'error' });
+      toast(t('toast.noStorage'), { type: 'error' });
       storageWarned = true;
     }
   }

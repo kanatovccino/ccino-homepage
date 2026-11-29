@@ -7,6 +7,7 @@
  *  - демо-набор для первого запуска;
  *  - экспорт/импорт конфигурации в JSON.
  *
+ * Зависит от i18n.js (тексты демо-набора и ошибок).
  * Модуль подключается обычным <script> (без ES-модулей), чтобы страница
  * работала и при открытии через file://. Публичный API — window.CcinoStorage.
  */
@@ -16,8 +17,22 @@
   const KEY = 'ccino-homepage';
   const VERSION = 1;
   const THEMES = ['dark', 'light', 'system'];
-  const ENGINES = ['google', 'yandex'];
-  const LIMITS = { catName: 60, title: 80, tooltip: 300, url: 2048, icon: 200000 };
+  const LANGS = ['auto', 'ru', 'en'];
+  const COLUMNS = ['auto', '2', '3', '4'];
+  const I18n = global.CcinoI18n;
+
+  /** Встроенные поисковики; {query} заменяется на закодированный запрос. */
+  const ENGINES = [
+    { id: 'google', name: 'Google', badge: 'G', color: '#4285f4', url: 'https://www.google.com/search?q={query}' },
+    { id: 'yandex', name: 'Yandex', badge: 'Я', color: '#fc3f1d', url: 'https://yandex.ru/search/?text={query}' },
+    { id: 'duckduckgo', name: 'DuckDuckGo', badge: 'D', color: '#de5833', url: 'https://duckduckgo.com/?q={query}' },
+    { id: 'bing', name: 'Bing', badge: 'b', color: '#1495b8', url: 'https://www.bing.com/search?q={query}' },
+    { id: 'perplexity', name: 'Perplexity', badge: 'P', color: '#1fa3b5', url: 'https://www.perplexity.ai/search?q={query}' },
+    { id: 'youtube', name: 'YouTube', badge: '▶', color: '#ff3333', url: 'https://www.youtube.com/results?search_query={query}' },
+  ];
+  const DEFAULT_ENGINES = ['google', 'yandex'];
+  const MAX_CUSTOM_ENGINES = 20;
+  const LIMITS = { catName: 60, title: 80, tooltip: 300, url: 2048, icon: 200000, pageTitle: 40, engineName: 30, notes: 20000 };
 
   /** Встроенные фоны: assets/img/bg/<id>.svg и <id>-light.svg; none — без картинки. */
   const BG_PRESETS = ['dusk', 'aurora', 'waves', 'nebula', 'none'];
@@ -135,48 +150,123 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* Настройки                                                           */
+  /* ------------------------------------------------------------------ */
+
+  /** '#abc', 'AABBCC' -> '#aabbcc'; всё остальное -> ''. */
+  function normalizeHex(raw) {
+    const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(typeof raw === 'string' ? raw.trim() : '');
+    if (!m) return '';
+    const hex = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1];
+    return '#' + hex.toLowerCase();
+  }
+
+  /**
+   * Шаблон поисковика: http(s)-адрес, где {query} стоит после домена.
+   * Иначе запрос мог бы подменить сайт, на который уходит пользователь.
+   */
+  function normalizeTemplate(raw) {
+    let s = typeof raw === 'string' ? raw.trim() : '';
+    if (!s.includes('{query}') || s.length > LIMITS.url) return '';
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s) || /^[^/?#]+:\d/.test(s)) s = 'https://' + s;
+    try {
+      const a = new URL(s.split('{query}').join('aaa'));
+      const b = new URL(s.split('{query}').join('bbb'));
+      const same = a.host === b.host && a.username === b.username && a.password === b.password;
+      return /^https?:$/.test(a.protocol) && a.hostname && same && a.protocol === b.protocol ? s : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function normalizeSearch(raw) {
+    const s = raw && typeof raw === 'object' ? raw : {};
+    const seen = new Set(ENGINES.map((e) => e.id));
+    const custom = [];
+    for (const c of Array.isArray(s.custom) ? s.custom : []) {
+      if (!c || typeof c !== 'object' || custom.length >= MAX_CUSTOM_ENGINES) continue;
+      const name = str(c.name, LIMITS.engineName);
+      const url = normalizeTemplate(c.url);
+      if (!name || !url) continue;
+      const id = typeof c.id === 'string' && /^[\w-]{1,64}$/.test(c.id) && !seen.has(c.id) ? c.id : uid('engine');
+      seen.add(id);
+      custom.push({ id, name, url });
+    }
+    // В файлах старых версий поля нет — остаётся прежняя пара поисковиков.
+    const wanted = Array.isArray(s.enabled) ? s.enabled : DEFAULT_ENGINES;
+    const enabled = [...seen].filter((id) => wanted.includes(id));
+    return { enabled: enabled.length ? enabled : [ENGINES[0].id], custom };
+  }
+
+  function normalizeSettings(raw) {
+    const s = raw && typeof raw === 'object' ? raw : {};
+    const obj = (v) => (v && typeof v === 'object' ? v : {});
+    const on = (v) => v !== false; // включено, если явно не выключено
+    const search = normalizeSearch(s.search);
+    const show = obj(s.show);
+    const focus = obj(s.focus);
+    return {
+      theme: THEMES.includes(s.theme) ? s.theme : 'dark',
+      lang: LANGS.includes(s.lang) ? s.lang : 'auto',
+      title: str(s.title, LIMITS.pageTitle),
+      accent: normalizeHex(s.accent),
+      defaultSearch: search.enabled.includes(s.defaultSearch) ? s.defaultSearch : search.enabled[0],
+      search,
+      show: { clock: on(show.clock), date: on(show.date), search: on(show.search), filter: on(show.filter) },
+      columns: COLUMNS.includes(String(s.columns)) ? String(s.columns) : 'auto',
+      compact: s.compact === true,
+      focusMode: s.focusMode === true,
+      focus: { widget: on(focus.widget), sound: on(focus.sound), notesOpen: focus.notesOpen === true },
+      background: normalizeBackground(s.background),
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Демо-данные                                                         */
   /* ------------------------------------------------------------------ */
 
   function createDemoState() {
+    const t = I18n.t;
+    const lang = I18n.lang;
     const link = (title, url, tooltip, showInFocus) => ({
       id: uid('link'), title, url, icon: '', tooltip, showInFocus: !!showInFocus,
     });
 
     return {
       version: VERSION,
-      settings: { theme: 'dark', defaultSearch: 'google', focusMode: false, background: defaultBackground() },
+      settings: normalizeSettings({}),
+      notes: '',
       categories: [
         {
-          id: 'cat-work', name: 'Рабочая', isWork: true, collapsed: false,
+          id: 'cat-work', name: t('demo.work'), isWork: true, collapsed: false,
           links: [
-            link('GitHub', 'https://github.com/', 'Репозитории и проекты'),
-            link('Gmail', 'https://mail.google.com/', 'Рабочая почта'),
-            link('Календарь', 'https://calendar.google.com/', 'Встречи и дедлайны'),
-            link('Notion', 'https://www.notion.so/', 'Заметки, задачи и документация'),
-            link('MDN', 'https://developer.mozilla.org/ru/', 'Справочник по веб-технологиям'),
-            link('Stack Overflow', 'https://stackoverflow.com/', 'Ответы на вопросы по коду'),
+            link('GitHub', 'https://github.com/', t('demo.github')),
+            link('Gmail', 'https://mail.google.com/', t('demo.gmail')),
+            link(t('demo.calendarName'), 'https://calendar.google.com/', t('demo.calendar')),
+            link('Notion', 'https://www.notion.so/', t('demo.notion')),
+            link('MDN', `https://developer.mozilla.org/${lang === 'ru' ? 'ru' : 'en-US'}/`, t('demo.mdn')),
+            link('Stack Overflow', 'https://stackoverflow.com/', t('demo.so')),
           ],
         },
         {
-          id: 'cat-personal', name: 'Личная', isWork: false, collapsed: false,
+          id: 'cat-personal', name: t('demo.personal'), isWork: false, collapsed: false,
           links: [
-            link('YouTube', 'https://www.youtube.com/', 'Видео и подписки'),
-            link('Яндекс Музыка', 'https://music.yandex.ru/', 'Фоновая музыка — остаётся и в режиме концентрации', true),
-            link('Кинопоиск', 'https://www.kinopoisk.ru/', 'Фильмы и сериалы на вечер'),
-            link('Reddit', 'https://www.reddit.com/', 'Лента сообществ'),
-            link('Википедия', 'https://ru.wikipedia.org/', 'Свободная энциклопедия'),
-            link('Яндекс Карты', 'https://yandex.ru/maps/', 'Маршруты и места'),
+            link('YouTube', 'https://www.youtube.com/', t('demo.youtube')),
+            link(t('demo.musicName'), 'https://music.yandex.ru/', t('demo.music'), true),
+            link(t('demo.kinoName'), 'https://www.kinopoisk.ru/', t('demo.kino')),
+            link('Reddit', 'https://www.reddit.com/', t('demo.reddit')),
+            link(t('demo.wikiName'), `https://${lang}.wikipedia.org/`, t('demo.wiki')),
+            link(t('demo.mapsName'), 'https://yandex.ru/maps/', t('demo.maps')),
           ],
         },
         {
-          id: 'cat-projects', name: 'Проекты', isWork: false, collapsed: false,
+          id: 'cat-projects', name: t('demo.projects'), isWork: false, collapsed: false,
           links: [
-            link('GitHub Pages', 'https://pages.github.com/', 'Хостинг для этой страницы', true),
-            link('Figma', 'https://www.figma.com/', 'Макеты и прототипы', true),
-            link('Can I use', 'https://caniuse.com/', 'Поддержка CSS и JS в браузерах', true),
-            link('CodePen', 'https://codepen.io/', 'Песочница для экспериментов'),
-            link('Dribbble', 'https://dribbble.com/', 'Вдохновение для дизайна'),
+            link('GitHub Pages', 'https://pages.github.com/', t('demo.pages'), true),
+            link('Figma', 'https://www.figma.com/', t('demo.figma'), true),
+            link('Can I use', 'https://caniuse.com/', t('demo.caniuse'), true),
+            link('CodePen', 'https://codepen.io/', t('demo.codepen')),
+            link('Dribbble', 'https://dribbble.com/', t('demo.dribbble')),
           ],
         },
       ],
@@ -195,16 +285,8 @@
    */
   function normalizeState(raw) {
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.categories)) {
-      throw new Error('в файле нет списка категорий');
+      throw new Error(I18n.t('err.noCats'));
     }
-
-    const s = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
-    const settings = {
-      theme: THEMES.includes(s.theme) ? s.theme : 'dark',
-      defaultSearch: ENGINES.includes(s.defaultSearch) ? s.defaultSearch : 'google',
-      focusMode: s.focusMode === true,
-      background: normalizeBackground(s.background),
-    };
 
     const seen = new Set();
     const takeId = (id, prefix) => {
@@ -218,7 +300,7 @@
       .filter((c) => c && typeof c === 'object')
       .map((c) => ({
         id: takeId(c.id, 'cat'),
-        name: str(c.name, LIMITS.catName) || 'Без названия',
+        name: str(c.name, LIMITS.catName) || I18n.t('common.untitled'),
         isWork: c.isWork === true,
         collapsed: c.collapsed === true,
         links: (Array.isArray(c.links) ? c.links : [])
@@ -239,7 +321,12 @@
           .filter(Boolean),
       }));
 
-    return { version: VERSION, settings, categories };
+    return {
+      version: VERSION,
+      settings: normalizeSettings(raw.settings),
+      notes: typeof raw.notes === 'string' ? raw.notes.slice(0, LIMITS.notes) : '',
+      categories,
+    };
   }
 
   /* ------------------------------------------------------------------ */
@@ -247,7 +334,7 @@
   /* ------------------------------------------------------------------ */
 
   function serialize(state) {
-    return { version: VERSION, settings: Object.assign({}, state.settings), categories: state.categories };
+    return { version: VERSION, settings: state.settings, notes: state.notes, categories: state.categories };
   }
 
   /** Сохраняет состояние. Возвращает false, если хранилище недоступно или переполнено. */
@@ -311,11 +398,11 @@
 
   /** Читает и валидирует JSON-файл. Резолвится нормализованным состоянием. */
   function importFromFile(file) {
-    if (!file) return Promise.reject(new Error('файл не выбран'));
-    if (file.size > 5 * 1024 * 1024) return Promise.reject(new Error('файл больше 5 МБ'));
+    if (!file) return Promise.reject(new Error(I18n.t('err.noFile')));
+    if (file.size > 5 * 1024 * 1024) return Promise.reject(new Error(I18n.t('err.fileBig')));
     return file.text().then((text) => {
       let data;
-      try { data = JSON.parse(text); } catch (e) { throw new Error('файл не является корректным JSON'); }
+      try { data = JSON.parse(text); } catch (e) { throw new Error(I18n.t('err.json')); }
       return normalizeState(data);
     });
   }
@@ -328,6 +415,11 @@
     normalizeIcon,
     isImageSource,
     normalizeImage,
+    normalizeHex,
+    normalizeTemplate,
+    ENGINES,
+    MAX_CUSTOM_ENGINES,
+    LIMITS,
     BG_LIMITS,
     createDemoState,
     normalizeState,

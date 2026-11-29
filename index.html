@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="description" content="Ccino's Homepage — минималистичная стартовая страница браузера" />
+  <meta name="description" content="Ccino's Homepage — a minimalist browser start page" data-i18n-attr="content:app.description" />
   <meta name="color-scheme" content="dark light" />
   <meta name="theme-color" content="#0e0f12" />
   <title>Ccino's Homepage</title>
@@ -24,8 +24,11 @@
   </script>
 
   <link rel="stylesheet" href="assets/css/style.css" />
+  <script src="assets/js/i18n.js" defer></script>
   <script src="assets/js/storage.js" defer></script>
   <script src="assets/js/dnd.js" defer></script>
+  <script src="assets/js/focus.js" defer></script>
+  <script src="assets/js/palette.js" defer></script>
   <script src="assets/js/app.js" defer></script>
 </head>
 <body>
@@ -40,19 +43,22 @@
     <header class="topbar">
       <div class="brand">
         <img src="assets/img/logo/favicon.svg" alt="" width="24" height="24" />
-        <span>Ccino</span>
+        <span class="brand-name" id="brand-name">Ccino</span>
       </div>
       <div class="actions">
-        <button type="button" class="icon-btn" id="focus-toggle" aria-pressed="false" title="Режим концентрации (Alt+F)">
-          <span data-icon="focus"></span><span class="label">Фокус</span>
+        <button type="button" class="icon-btn" id="palette-open" data-i18n-attr="title:top.paletteTitle;aria-label:top.palette">
+          <span data-icon="command"></span>
         </button>
-        <button type="button" class="icon-btn" id="edit-toggle" aria-pressed="false" title="Режим редактирования (Alt+E)" aria-label="Режим редактирования">
+        <button type="button" class="icon-btn" id="focus-toggle" aria-pressed="false" data-i18n-attr="title:top.focusTitle;aria-label:top.focus">
+          <span data-icon="focus"></span><span class="label" data-i18n="top.focus"></span>
+        </button>
+        <button type="button" class="icon-btn" id="edit-toggle" aria-pressed="false" data-i18n-attr="title:top.editTitle;aria-label:top.edit">
           <span data-icon="edit"></span>
         </button>
-        <button type="button" class="icon-btn" id="theme-toggle" title="Тема" aria-label="Сменить тему">
+        <button type="button" class="icon-btn" id="theme-toggle">
           <span data-icon="moon"></span>
         </button>
-        <button type="button" class="icon-btn" id="settings-open" title="Настройки (Alt+S)" aria-label="Настройки">
+        <button type="button" class="icon-btn" id="settings-open" data-i18n-attr="title:top.settingsTitle;aria-label:top.settings">
           <span data-icon="settings"></span>
         </button>
       </div>
@@ -60,44 +66,43 @@
 
     <main class="main">
       <!-- Часы и поиск -->
-      <section class="hero">
-        <div class="clock">
+      <section class="hero" id="hero">
+        <div class="clock" id="clock-box">
           <time id="clock">--:--</time>
           <div id="date" class="date"></div>
         </div>
 
         <form class="search" id="search-form" role="search" data-engine="google">
-          <button type="button" class="engine" id="engine-toggle" aria-label="Сменить поисковик">
+          <button type="button" class="engine" id="engine-toggle" data-i18n-attr="aria-label:search.switch">
             <span class="engine-badge" id="engine-badge">G</span>
           </button>
           <input
             type="search"
             id="search-input"
             name="q"
-            placeholder="Поиск в Google"
-            aria-label="Поиск в интернете"
+            data-i18n-attr="aria-label:search.label"
             autocomplete="off"
             spellcheck="false"
             enterkeyhint="search"
           />
-          <kbd class="search-hint" title="Tab — сменить поисковик">Tab</kbd>
-          <button type="submit" class="search-submit" aria-label="Найти">
+          <kbd class="search-hint" data-i18n-attr="title:search.tabHint">Tab</kbd>
+          <button type="submit" class="search-submit" data-i18n-attr="aria-label:search.submit">
             <span data-icon="arrow"></span>
           </button>
         </form>
       </section>
 
       <!-- Закладки -->
-      <section class="board" aria-label="Закладки">
-        <div class="board-toolbar">
-          <label class="filter">
+      <section class="board" data-i18n-attr="aria-label:board.label">
+        <div class="board-toolbar" id="board-toolbar">
+          <label class="filter" id="filter-box">
             <span data-icon="search"></span>
-            <input type="search" id="filter-input" placeholder="Фильтр закладок" aria-label="Фильтр закладок" autocomplete="off" spellcheck="false" />
+            <input type="search" id="filter-input" data-i18n-attr="placeholder:board.filter;aria-label:board.filter" autocomplete="off" spellcheck="false" />
             <kbd>/</kbd>
           </label>
           <div class="board-badges">
-            <span class="badge" id="edit-badge" hidden>Редактирование</span>
-            <span class="badge badge-accent" id="focus-badge" hidden>Режим концентрации</span>
+            <span class="badge" id="edit-badge" data-i18n="board.editBadge" hidden></span>
+            <span class="badge badge-accent" id="focus-badge" data-i18n="board.focusBadge" hidden></span>
           </div>
         </div>
 
@@ -107,7 +112,24 @@
     </main>
   </div>
 
-  <noscript><p class="board-empty">Для работы страницы нужен JavaScript.</p></noscript>
+  <!-- Виджет режима концентрации: таймер и блокнот -->
+  <aside class="widget" id="focus-widget" data-i18n-attr="aria-label:w.label" hidden>
+    <div class="widget-notes" data-w="notes-panel" id="widget-notes">
+      <div class="widget-notes-inner">
+        <textarea class="input" data-w="notes" id="notes" maxlength="20000" spellcheck="false" data-i18n-attr="placeholder:w.notesPh;aria-label:w.notes"></textarea>
+      </div>
+    </div>
+    <div class="widget-row">
+      <span class="widget-phase" data-w="phase"></span>
+      <span class="widget-time" data-w="time" role="timer">25:00</span>
+      <button type="button" class="icon-btn sm widget-main" data-w="toggle"></button>
+      <button type="button" class="icon-btn sm" data-w="reset" data-i18n-attr="title:w.reset;aria-label:w.reset"><span data-icon="reset"></span></button>
+      <button type="button" class="icon-btn sm" data-w="notes-toggle" aria-expanded="false" aria-controls="widget-notes" data-i18n-attr="title:w.notes;aria-label:w.notes"><span data-icon="note"></span></button>
+    </div>
+    <span class="widget-bar" data-w="bar" aria-hidden="true"></span>
+  </aside>
+
+  <noscript><p class="board-empty">Для работы страницы нужен JavaScript. / This page requires JavaScript.</p></noscript>
 
   <div class="tooltip" id="tooltip" role="tooltip"></div>
   <div class="toasts" id="toasts" aria-live="polite"></div>
@@ -115,27 +137,39 @@
 
   <input type="file" id="bg-file" accept="image/*" hidden />
 
+  <!-- Командная палитра -->
+  <dialog class="modal palette" id="palette-dialog" data-i18n-attr="aria-label:top.palette">
+    <div class="modal-card palette-card">
+      <div class="palette-head">
+        <span data-icon="search"></span>
+        <input type="text" id="palette-input" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="palette-list" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:p.placeholder;aria-label:p.placeholder" />
+      </div>
+      <div class="palette-list" id="palette-list" role="listbox" data-i18n-attr="aria-label:p.results"></div>
+      <p class="palette-foot" data-i18n-html="p.hint"></p>
+    </div>
+  </dialog>
+
   <!-- Редактор ссылки -->
   <dialog class="modal" id="link-dialog" aria-labelledby="link-dialog-title">
     <form class="modal-card" id="link-form" novalidate>
       <header class="modal-head">
-        <h2 id="link-dialog-title">Новая ссылка</h2>
-        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><span data-icon="x"></span></button>
+        <h2 id="link-dialog-title"></h2>
+        <button type="button" class="icon-btn" data-close data-i18n-attr="aria-label:common.close"><span data-icon="x"></span></button>
       </header>
 
       <div class="field">
-        <label class="field-label" for="link-url">Адрес</label>
+        <label class="field-label" for="link-url" data-i18n="link.url"></label>
         <input class="input" id="link-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://example.com" />
         <p class="field-error" id="link-url-error" hidden></p>
       </div>
 
       <div class="field">
-        <label class="field-label" for="link-title">Название</label>
-        <input class="input" id="link-title" type="text" maxlength="80" autocomplete="off" placeholder="Заполнится по адресу" />
+        <label class="field-label" for="link-title" data-i18n="link.title"></label>
+        <input class="input" id="link-title" type="text" maxlength="80" autocomplete="off" data-i18n-attr="placeholder:link.titlePh" />
       </div>
 
       <div class="field">
-        <label class="field-label" for="link-category">Категория</label>
+        <label class="field-label" for="link-category" data-i18n="link.category"></label>
         <div class="select">
           <select class="input" id="link-category"></select>
           <span data-icon="chevron"></span>
@@ -143,33 +177,33 @@
       </div>
 
       <div class="field">
-        <label class="field-label" for="link-icon">Иконка</label>
+        <label class="field-label" for="link-icon" data-i18n="link.icon"></label>
         <div class="icon-field">
           <span class="icon-preview" id="icon-preview"></span>
-          <input class="input" id="link-icon" type="text" autocomplete="off" spellcheck="false" placeholder="Авто — фавиконка сайта" />
+          <input class="input" id="link-icon" type="text" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:link.iconPh" />
         </div>
         <div class="emoji-row" id="emoji-row"></div>
-        <p class="hint">Пусто — фавиконка сайта. Можно указать ссылку на картинку, эмодзи или вставить код &lt;svg&gt;.</p>
+        <p class="hint" data-i18n-html="link.iconHint"></p>
       </div>
 
       <div class="field">
-        <label class="field-label" for="link-tooltip">Подсказка</label>
-        <textarea class="input" id="link-tooltip" rows="2" maxlength="300" placeholder="Появится при наведении на ссылку"></textarea>
+        <label class="field-label" for="link-tooltip" data-i18n="link.tooltip"></label>
+        <textarea class="input" id="link-tooltip" rows="2" maxlength="300" data-i18n-attr="placeholder:link.tooltipPh"></textarea>
       </div>
 
       <label class="check-row">
         <input type="checkbox" class="switch" id="link-focus" />
         <span>
-          <span class="check-title">Показывать в режиме концентрации</span>
+          <span class="check-title" data-i18n="link.focus"></span>
           <span class="hint" id="link-focus-hint"></span>
         </span>
       </label>
 
       <footer class="modal-foot">
-        <button type="button" class="btn btn-ghost-danger" id="link-delete"><span data-icon="trash"></span>Удалить</button>
+        <button type="button" class="btn btn-ghost-danger" id="link-delete"><span data-icon="trash"></span><span data-i18n="common.delete"></span></button>
         <span class="spacer"></span>
-        <button type="button" class="btn" data-close>Отмена</button>
-        <button type="submit" class="btn btn-primary">Сохранить</button>
+        <button type="button" class="btn" data-close data-i18n="common.cancel"></button>
+        <button type="submit" class="btn btn-primary" data-i18n="common.save"></button>
       </footer>
     </form>
   </dialog>
@@ -178,45 +212,65 @@
   <dialog class="drawer" id="settings-dialog" aria-labelledby="settings-title">
     <div class="drawer-card">
       <header class="drawer-head">
-        <h2 id="settings-title">Настройки</h2>
-        <button type="button" class="icon-btn" data-close aria-label="Закрыть"><span data-icon="x"></span></button>
+        <h2 id="settings-title" data-i18n="s.title"></h2>
+        <button type="button" class="icon-btn" data-close data-i18n-attr="aria-label:common.close"><span data-icon="x"></span></button>
       </header>
 
       <div class="drawer-body">
         <section class="s-section">
-          <h3 class="s-title">Тема</h3>
-          <div class="segmented" role="radiogroup" aria-label="Тема">
-            <label><input type="radio" name="theme" value="dark" /><span><span data-icon="moon"></span>Тёмная</span></label>
-            <label><input type="radio" name="theme" value="light" /><span><span data-icon="sun"></span>Светлая</span></label>
-            <label><input type="radio" name="theme" value="system" /><span><span data-icon="monitor"></span>Системная</span></label>
+          <h3 class="s-title" data-i18n="s.lang"></h3>
+          <div class="segmented" role="radiogroup" data-i18n-attr="aria-label:s.lang">
+            <label><input type="radio" name="lang" value="auto" /><span data-i18n="s.langAuto"></span></label>
+            <label><input type="radio" name="lang" value="ru" /><span>Русский</span></label>
+            <label><input type="radio" name="lang" value="en" /><span>English</span></label>
           </div>
         </section>
 
         <section class="s-section">
-          <h3 class="s-title">Фон</h3>
-          <div class="bg-presets" id="bg-presets" role="radiogroup" aria-label="Фон"></div>
+          <h3 class="s-title" data-i18n="s.theme"></h3>
+          <div class="segmented" role="radiogroup" data-i18n-attr="aria-label:s.theme">
+            <label><input type="radio" name="theme" value="dark" /><span><span data-icon="moon"></span><span data-i18n="theme.dark"></span></span></label>
+            <label><input type="radio" name="theme" value="light" /><span><span data-icon="sun"></span><span data-i18n="theme.light"></span></span></label>
+            <label><input type="radio" name="theme" value="system" /><span><span data-icon="monitor"></span><span data-i18n="theme.system"></span></span></label>
+          </div>
+        </section>
+
+        <section class="s-section">
+          <h3 class="s-title" data-i18n="s.accent"></h3>
+          <div class="swatches" id="accent-swatches" role="radiogroup" data-i18n-attr="aria-label:s.accent"></div>
+          <form class="cat-add-form" id="accent-form" novalidate>
+            <input type="color" class="color-input" id="accent-color" data-i18n-attr="aria-label:s.accentCustom;title:s.accentCustom" />
+            <input class="input" id="accent-hex" type="text" maxlength="7" autocomplete="off" spellcheck="false" placeholder="#7aa2f7" data-i18n-attr="aria-label:s.accentHex" aria-describedby="accent-error" />
+            <button type="submit" class="btn" data-i18n="common.apply"></button>
+          </form>
+          <p class="field-error" id="accent-error" role="alert" hidden></p>
+        </section>
+
+        <section class="s-section">
+          <h3 class="s-title" data-i18n="s.bg"></h3>
+          <div class="bg-presets" id="bg-presets" role="radiogroup" data-i18n-attr="aria-label:s.bg"></div>
 
           <form class="cat-add-form" id="bg-url-form" novalidate>
-            <input class="input" id="bg-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="URL картинки" aria-label="URL картинки" aria-describedby="bg-url-error" />
-            <button type="submit" class="btn" id="bg-url-apply">Применить</button>
+            <input class="input" id="bg-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:bg.url;aria-label:bg.url" aria-describedby="bg-url-error" />
+            <button type="submit" class="btn" id="bg-url-apply" data-i18n="common.apply"></button>
           </form>
           <p class="field-error" id="bg-url-error" role="alert" hidden></p>
           <div class="btn-grid">
-            <button type="button" class="btn" id="bg-upload"><span data-icon="upload"></span>Загрузить</button>
-            <button type="button" class="btn btn-ghost-danger" id="bg-remove"><span data-icon="trash"></span>Убрать свою</button>
+            <button type="button" class="btn" id="bg-upload"><span data-icon="upload"></span><span data-i18n="bg.upload"></span></button>
+            <button type="button" class="btn btn-ghost-danger" id="bg-remove"><span data-icon="trash"></span><span data-i18n="bg.remove"></span></button>
           </div>
 
           <label class="range-row">
-            <span><span class="s-row-title" id="bg-overlay-label">Затемнение</span><output id="bg-overlay-value" for="bg-overlay"></output></span>
+            <span><span class="s-row-title" id="bg-overlay-label"></span><output id="bg-overlay-value" for="bg-overlay"></output></span>
             <input type="range" class="range" id="bg-overlay" min="0" step="1" aria-labelledby="bg-overlay-label" />
           </label>
           <label class="range-row">
-            <span><span class="s-row-title" id="bg-blur-label">Размытие</span><output id="bg-blur-value" for="bg-blur"></output></span>
+            <span><span class="s-row-title" id="bg-blur-label" data-i18n="bg.blur"></span><output id="bg-blur-value" for="bg-blur"></output></span>
             <input type="range" class="range" id="bg-blur" min="0" step="1" aria-labelledby="bg-blur-label" />
           </label>
           <label class="s-row">
             <span>
-              <span class="s-row-title">Параллакс</span>
+              <span class="s-row-title" data-i18n="bg.parallax"></span>
               <span class="hint" id="bg-parallax-hint"></span>
             </span>
             <input type="checkbox" class="switch" id="bg-parallax" />
@@ -224,65 +278,128 @@
         </section>
 
         <section class="s-section">
-          <h3 class="s-title">Поиск по умолчанию</h3>
-          <div class="segmented" role="radiogroup" aria-label="Поисковик по умолчанию">
-            <label><input type="radio" name="engine" value="google" /><span><b class="g">G</b>Google</span></label>
-            <label><input type="radio" name="engine" value="yandex" /><span><b class="y">Я</b>Яндекс</span></label>
+          <h3 class="s-title" data-i18n="s.space"></h3>
+          <div class="field s-field">
+            <label class="field-label" for="s-name" data-i18n="s.name"></label>
+            <input class="input" id="s-name" type="text" maxlength="40" autocomplete="off" placeholder="Ccino" />
+            <p class="hint" data-i18n="s.nameHint"></p>
           </div>
-          <p class="hint">
-            <kbd>Tab</kbd> — сменить поисковик, <kbd>Shift</kbd>+<kbd>Enter</kbd> — искать в другом,
-            <kbd>Ctrl</kbd>+<kbd>Enter</kbd> — в новой вкладке.
-          </p>
+          <label class="s-row">
+            <span>
+              <span class="s-row-title" data-i18n="s.showClock"></span>
+            </span>
+            <input type="checkbox" class="switch" data-setting="show.clock" />
+          </label>
+          <label class="s-row">
+            <span>
+              <span class="s-row-title" data-i18n="s.showDate"></span>
+            </span>
+            <input type="checkbox" class="switch" data-setting="show.date" />
+          </label>
+          <label class="s-row">
+            <span>
+              <span class="s-row-title" data-i18n="s.showSearch"></span>
+            </span>
+            <input type="checkbox" class="switch" data-setting="show.search" />
+          </label>
+          <label class="s-row">
+            <span>
+              <span class="s-row-title" data-i18n="s.showFilter"></span>
+            </span>
+            <input type="checkbox" class="switch" data-setting="show.filter" />
+          </label>
+          <span class="field-label" data-i18n="s.columns"></span>
+          <div class="segmented" role="radiogroup" data-i18n-attr="aria-label:s.columns">
+            <label><input type="radio" name="columns" value="auto" /><span data-i18n="s.columnsAuto"></span></label>
+            <label><input type="radio" name="columns" value="2" /><span>2</span></label>
+            <label><input type="radio" name="columns" value="3" /><span>3</span></label>
+            <label><input type="radio" name="columns" value="4" /><span>4</span></label>
+          </div>
+          <label class="s-row">
+            <span>
+              <span class="s-row-title" data-i18n="s.compact"></span>
+              <span class="hint" data-i18n="s.compactHint"></span>
+            </span>
+            <input type="checkbox" class="switch" data-setting="compact" />
+          </label>
         </section>
 
         <section class="s-section">
+          <h3 class="s-title" data-i18n="s.search"></h3>
+          <ul class="cat-rows" id="engine-rows"></ul>
+          <form class="engine-form" id="engine-form" novalidate>
+            <input class="input" id="engine-name" type="text" maxlength="30" autocomplete="off" data-i18n-attr="placeholder:s.engineName;aria-label:s.engineName" />
+            <input class="input" id="engine-url" type="text" inputmode="url" maxlength="2048" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:s.engineUrl;aria-label:s.engineUrl" aria-describedby="engine-error" />
+            <p class="field-error" id="engine-error" role="alert" hidden></p>
+            <button type="submit" class="btn btn-block"><span data-icon="plus"></span><span data-i18n="s.engineAdd"></span></button>
+          </form>
+          <p class="hint" data-i18n-html="s.searchHint"></p>
+        </section>
+
+        <section class="s-section">
+          <h3 class="s-title" data-i18n="s.modes"></h3>
           <label class="s-row">
             <span>
-              <span class="s-row-title">Режим концентрации</span>
-              <span class="hint">Только рабочие категории и отмеченные ссылки</span>
+              <span class="s-row-title" data-i18n="key.focus"></span>
+              <span class="hint" data-i18n="s.focusHint"></span>
             </span>
             <input type="checkbox" class="switch" id="s-focus" />
           </label>
           <label class="s-row">
             <span>
-              <span class="s-row-title">Режим редактирования</span>
-              <span class="hint">Правка и перетаскивание ссылок на главном экране</span>
+              <span class="s-row-title" data-i18n="s.widget"></span>
+              <span class="hint" data-i18n="s.widgetHint"></span>
+            </span>
+            <input type="checkbox" class="switch" data-setting="focus.widget" />
+          </label>
+          <label class="s-row">
+            <span>
+              <span class="s-row-title" data-i18n="s.sound"></span>
+            </span>
+            <input type="checkbox" class="switch" data-setting="focus.sound" />
+          </label>
+          <label class="s-row">
+            <span>
+              <span class="s-row-title" data-i18n="key.edit"></span>
+              <span class="hint" data-i18n="s.editHint"></span>
             </span>
             <input type="checkbox" class="switch" id="s-edit" />
           </label>
-          <button type="button" class="btn btn-block" id="s-add-link"><span data-icon="plus"></span>Добавить ссылку</button>
+          <button type="button" class="btn btn-block" id="s-add-link"><span data-icon="plus"></span><span data-i18n="board.addLink"></span></button>
         </section>
 
         <section class="s-section">
-          <h3 class="s-title">Категории</h3>
-          <p class="hint">Значок портфеля делает категорию рабочей — все её ссылки видны в режиме концентрации.</p>
+          <h3 class="s-title" data-i18n="s.cats"></h3>
+          <p class="hint" data-i18n="s.catsHint"></p>
           <ul class="cat-rows" id="cat-rows"></ul>
           <form class="cat-add-form" id="cat-add-form">
-            <input class="input" id="cat-add-input" type="text" maxlength="60" placeholder="Новая категория" aria-label="Название новой категории" autocomplete="off" />
-            <button type="submit" class="btn btn-primary">Добавить</button>
+            <input class="input" id="cat-add-input" type="text" maxlength="60" data-i18n-attr="placeholder:s.catNew;aria-label:s.catNewAria" autocomplete="off" />
+            <button type="submit" class="btn btn-primary" data-i18n="common.add"></button>
           </form>
         </section>
 
         <section class="s-section">
-          <h3 class="s-title">Данные</h3>
+          <h3 class="s-title" data-i18n="s.data"></h3>
           <div class="btn-grid">
-            <button type="button" class="btn" id="export-btn"><span data-icon="download"></span>Экспорт в JSON</button>
-            <button type="button" class="btn" id="import-btn"><span data-icon="upload"></span>Импорт из JSON</button>
+            <button type="button" class="btn" id="export-btn"><span data-icon="download"></span><span data-i18n="s.export"></span></button>
+            <button type="button" class="btn" id="import-btn"><span data-icon="upload"></span><span data-i18n="s.import"></span></button>
           </div>
-          <button type="button" class="btn btn-ghost-danger btn-block" id="reset-btn"><span data-icon="reset"></span>Сбросить к демо-набору</button>
-          <p class="hint">Данные хранятся только в этом браузере. Экспортируйте файл, чтобы перенести рабочее пространство в другой браузер.</p>
+          <button type="button" class="btn btn-ghost-danger btn-block" id="reset-btn"><span data-icon="reset"></span><span data-i18n="s.reset"></span></button>
+          <p class="hint" data-i18n="s.dataHint"></p>
         </section>
 
         <section class="s-section">
-          <h3 class="s-title">Горячие клавиши</h3>
+          <h3 class="s-title" data-i18n="s.keys"></h3>
           <dl class="hotkeys">
-            <dt><kbd>Alt</kbd>+<kbd>F</kbd></dt><dd>Режим концентрации</dd>
-            <dt><kbd>Alt</kbd>+<kbd>E</kbd></dt><dd>Режим редактирования</dd>
-            <dt><kbd>Alt</kbd>+<kbd>T</kbd></dt><dd>Сменить тему</dd>
-            <dt><kbd>Alt</kbd>+<kbd>S</kbd></dt><dd>Настройки</dd>
-            <dt><kbd>/</kbd></dt><dd>Фильтр закладок</dd>
-            <dt><kbd>Enter</kbd></dt><dd>В фильтре — открыть первую найденную</dd>
-            <dt><kbd>Esc</kbd></dt><dd>Очистить поле / закрыть окно</dd>
+            <dt><kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd data-i18n="key.palette"></dd>
+            <dt><kbd>Alt</kbd>+<kbd>F</kbd></dt><dd data-i18n="key.focus"></dd>
+            <dt><kbd>Alt</kbd>+<kbd>E</kbd></dt><dd data-i18n="key.edit"></dd>
+            <dt><kbd>Alt</kbd>+<kbd>T</kbd></dt><dd data-i18n="key.theme"></dd>
+            <dt><kbd>Alt</kbd>+<kbd>S</kbd></dt><dd data-i18n="key.settings"></dd>
+            <dt><kbd>/</kbd></dt><dd data-i18n="key.filter"></dd>
+            <dt><kbd>Enter</kbd></dt><dd data-i18n="key.enter"></dd>
+            <dt><kbd>Tab</kbd></dt><dd data-i18n="key.tab"></dd>
+            <dt><kbd>Esc</kbd></dt><dd data-i18n="key.esc"></dd>
           </dl>
         </section>
       </div>
@@ -296,7 +413,7 @@
       <p class="confirm-message" id="confirm-message"></p>
       <footer class="modal-foot">
         <span class="spacer"></span>
-        <button type="button" class="btn" id="confirm-cancel">Отмена</button>
+        <button type="button" class="btn" id="confirm-cancel" data-i18n="common.cancel"></button>
         <button type="button" class="btn btn-primary" id="confirm-ok">OK</button>
       </footer>
     </div>
