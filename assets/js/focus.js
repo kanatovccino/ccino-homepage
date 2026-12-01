@@ -193,7 +193,12 @@
       o.root.classList.toggle('is-running', timer.running);
       els.phase.textContent = o.t('w.' + timer.phase);
       const name = timer.running ? 'pause' : 'play';
-      if (shownIcon !== name) els.toggle.replaceChildren(o.icon(name));
+      if (shownIcon !== name) {
+        // Меняем только значок: в кнопке может идти волна нажатия.
+        const old = els.toggle.querySelector('.icon');
+        if (old) old.replaceWith(o.icon(name));
+        else els.toggle.prepend(o.icon(name));
+      }
       shownIcon = name;
       const label = o.t(timer.running ? 'w.pause' : 'w.start');
       els.toggle.title = label;

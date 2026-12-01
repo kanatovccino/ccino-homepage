@@ -133,6 +133,7 @@
 
       const rect = p.el.getBoundingClientRect();
       const ghost = p.el.cloneNode(true);
+      for (const wave of ghost.querySelectorAll('.ripple')) wave.remove(); // волна нажатия в призраке не нужна
       ghost.classList.add('dnd-ghost');
       ghost.setAttribute('aria-hidden', 'true');
       ghost.style.width = rect.width + 'px';

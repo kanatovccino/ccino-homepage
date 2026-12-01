@@ -15,6 +15,7 @@
   const Storage = window.CcinoStorage;
   const DnD = window.CcinoDnD;
   const I18n = window.CcinoI18n;
+  const Ripple = window.CcinoRipple;
   const { t, plural } = I18n;
 
   /* ------------------------------------------------------------------ */
@@ -287,16 +288,18 @@
 
   /** Полное обновление интерфейса: смена языка, импорт, данные из другой вкладки. */
   function refreshAll() {
-    applyLanguage();
-    applyTheme();
-    updateEngineUI(false);
-    render();
-    applyWorkspace();
-    syncSettingsControls();
-    if (els.settingsDialog.open) {
-      renderCategoryRows();
-      renderEngineRows();
-    }
+    Ripple.keep(() => {
+      applyLanguage();
+      applyTheme();
+      updateEngineUI(false);
+      render();
+      applyWorkspace();
+      syncSettingsControls();
+      if (els.settingsDialog.open) {
+        renderCategoryRows();
+        renderEngineRows();
+      }
+    });
   }
 
   function setLang(lang) {
@@ -1216,7 +1219,7 @@
   function renderEngineRows() {
     const { enabled } = state.settings.search;
     const current = currentEngine().id;
-    els.engineRows.replaceChildren(...allEngines().map((engine) => {
+    const rows = allEngines().map((engine) => {
       const name = engineName(engine);
       const on = enabled.includes(engine.id);
       return h('li', { class: 'engine-row', dataset: { engineId: engine.id } },
@@ -1232,7 +1235,8 @@
           title: t('s.engineDefault', { name }), 'aria-label': t('s.engineDefault', { name }),
           onclick: () => { setEngine(engine.id); focusEngineRow(engine.id, '.engine-default'); },
         }, icon('star')));
-    }));
+    });
+    Ripple.keep(() => els.engineRows.replaceChildren(...rows));
   }
 
   function focusEngineRow(id, selector) {
@@ -1524,7 +1528,7 @@
       h('button', { type: 'button', class: 'icon-btn sm move-down', title: t('s.catDown'), 'aria-label': t('s.catDownAria'), disabled: i === total - 1, onclick: () => moveCategory(cat.id, 1) }, icon('down')),
       h('button', { type: 'button', class: 'icon-btn sm danger', title: t('common.delete'), 'aria-label': t('s.catDelAria', { name: cat.name }), onclick: () => deleteCategory(cat.id) }, icon('trash'))
     ));
-    els.catRows.replaceChildren(...rows);
+    Ripple.keep(() => els.catRows.replaceChildren(...rows));
     if (!total) els.catRows.append(h('li', { class: 'hint', text: t('s.catNone') }));
   }
 

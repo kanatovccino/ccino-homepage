@@ -1,7 +1,7 @@
 /* ==========================================================================
    Ccino's Homepage — стили
    Структура: токены тем -> база -> фон -> шапка -> поиск -> доска/категории/ссылки
-   -> DnD -> подсказки -> диалоги/формы -> палитра -> виджет -> тосты -> адаптив -> reduced motion
+   -> DnD -> подсказки -> диалоги/формы -> палитра -> виджет -> волна -> тосты -> адаптив -> reduced motion
    ========================================================================== */
 
 /* ---------- Токены: тёмная тема (по умолчанию) ---------- */
@@ -38,6 +38,7 @@
   --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.28);
   --backdrop: rgba(4, 5, 7, 0.5);
   --text-halo: 0 1px 20px rgba(0, 0, 0, 0.45);
+  --ripple: rgba(255, 255, 255, 0.14);
 
   /* Фон: значения overlay и blur задаёт app.js из настроек. */
   --veil: 8, 9, 14;
@@ -87,6 +88,7 @@
   --shadow-sm: 0 1px 4px rgba(20, 22, 30, 0.1);
   --backdrop: rgba(30, 34, 50, 0.28);
   --text-halo: 0 0 22px rgba(255, 255, 255, 0.75);
+  --ripple: rgba(0, 0, 0, 0.08);
   --veil: 246, 247, 251;
 }
 /* Чужое фото может быть тёмным: в светлой теме держим минимум осветления. */
@@ -1006,7 +1008,7 @@ textarea.input { height: auto; min-height: 64px; padding: 10px 12px; line-height
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
 .swatch { position: relative; cursor: pointer; }
 .swatch input { position: absolute; opacity: 0; pointer-events: none; }
-.swatch span {
+.swatch > span {
   display: block;
   width: 30px;
   height: 30px;
@@ -1015,7 +1017,7 @@ textarea.input { height: auto; min-height: 64px; padding: 10px 12px; line-height
   border-radius: 50%;
   transition: transform 0.12s, box-shadow var(--dur);
 }
-.swatch:hover span { transform: scale(1.08); }
+.swatch:hover > span { transform: scale(1.08); }
 .swatch input:checked + span { box-shadow: 0 0 0 2px var(--solid), 0 0 0 4px var(--text); }
 .swatch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 5px; }
 .color-input {
@@ -1092,6 +1094,36 @@ textarea.input { height: auto; min-height: 64px; padding: 10px 12px; line-height
 .widget-notes-inner { min-height: 0; overflow: hidden; }
 .widget-notes textarea.input { display: block; width: calc(100% - 20px); height: 200px; max-height: 40vh; margin: 10px 10px 2px; font-size: 14px; resize: none; }
 .has-widget .app { padding-bottom: 110px; }
+
+/* ---------- Волна от нажатия (ripple.js) ---------- */
+/* :where не повышает специфичность: .link-edit остаётся absolute.
+   clip вместо hidden — чтобы flex-элементы не начали сжиматься. */
+:where(
+  .link, .link-edit, .link-add, .cat-toggle, .cat-new, .icon-btn, .btn, .chip, .engine,
+  .search-submit, .palette-item, .toast-action, .s-row, .check-row, .engine-label,
+  .segmented label > span, .swatch > span, .bg-thumb
+) { position: relative; overflow: hidden; overflow: clip; }
+
+.ripple {
+  position: absolute;
+  background: var(--ripple);
+  border-radius: 50%;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: ripple 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* На залитых кнопках белая или чёрная волна терялась бы — берём цвет их текста. */
+.btn-primary, .btn-danger, .search-submit, .toast-action { --ripple: currentColor; --ripple-opacity: 0.18; }
+/* Прозрачность держится, пока волна растёт, и только потом тает. */
+@keyframes ripple {
+  0% { transform: scale(0); opacity: var(--ripple-opacity, 1); }
+  35% { opacity: var(--ripple-opacity, 1); animation-timing-function: ease-out; }
+  100% { transform: scale(1); opacity: 0; }
+}
+/* Строкам-переключателям нужен запас вокруг текста; вёрстку он не сдвигает. */
+.s-row, .check-row { margin-inline: -10px; padding-inline: 10px; border-radius: var(--radius-sm); }
+.s-row { margin-block: -6px; padding-block: 6px; }
+.engine-label { align-self: stretch; margin-left: -10px; padding-left: 10px; border-radius: var(--radius-sm); }
 
 /* ---------- Тосты ---------- */
 .toasts {
@@ -1202,6 +1234,7 @@ textarea.input { height: auto; min-height: 64px; padding: 10px 12px; line-height
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ripple { display: none; }
   *,
   *::before,
   *::after {
